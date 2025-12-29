@@ -23,7 +23,8 @@ class Database:
                 phone_number TEXT NOT NULL,
                 question_text TEXT NOT NULL,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                status TEXT DEFAULT 'pending'
+                status TEXT DEFAULT 'pending',
+                admin_message_id INTEGER
             )
         ''')
         
@@ -58,6 +59,17 @@ class Database:
                 telegram_user_id INTEGER NOT NULL,
                 phone_number TEXT NOT NULL,
                 course_name TEXT NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        ''')
+
+        # Map admin messages (admin chat_id + message_id) to question_id
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS admin_message_map (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                admin_chat_id INTEGER NOT NULL,
+                admin_message_id INTEGER NOT NULL,
+                question_id INTEGER NOT NULL,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
         ''')
@@ -97,7 +109,7 @@ class Database:
             }
         return None
     
-    def add_answer(self, question_id: int, answer_text: str, recommended_course: str, delay_minutes: int):
+    def add_answer(self, question_id: int, answer_text: str, recommended_course: str = None, delay_minutes: int = 0):
         conn = self.get_connection()
         cursor = conn.cursor()
         cursor.execute('''
@@ -106,6 +118,54 @@ class Database:
         ''', (question_id, answer_text, recommended_course, delay_minutes))
         conn.commit()
         conn.close()
+
+    def ensure_admin_column(self):
+        conn = self.get_connection()
+        cur = conn.cursor()
+        cur.execute("PRAGMA table_info(questions)")
+        cols = [r[1] for r in cur.fetchall()]
+        if 'admin_message_id' not in cols:
+            cur.execute('ALTER TABLE questions ADD COLUMN admin_message_id INTEGER')
+            conn.commit()
+        conn.close()
+
+    def update_question_admin_message(self, question_id: int, admin_message_id: int):
+        conn = self.get_connection()
+        cur = conn.cursor()
+        cur.execute('UPDATE questions SET admin_message_id = ? WHERE id = ?', (admin_message_id, question_id))
+        conn.commit()
+        conn.close()
+
+    def get_question_by_admin_message(self, admin_message_id: int):
+        conn = self.get_connection()
+        cur = conn.cursor()
+        cur.execute('SELECT * FROM questions WHERE admin_message_id = ?', (admin_message_id,))
+        row = cur.fetchone()
+        conn.close()
+        return row
+
+    def add_admin_message_map(self, admin_chat_id: int, admin_message_id: int, question_id: int):
+        conn = self.get_connection()
+        cur = conn.cursor()
+        cur.execute('''
+            INSERT INTO admin_message_map (admin_chat_id, admin_message_id, question_id)
+            VALUES (?, ?, ?)
+        ''', (admin_chat_id, admin_message_id, question_id))
+        conn.commit()
+        conn.close()
+
+    def get_question_by_admin_map(self, admin_chat_id: int, admin_message_id: int):
+        conn = self.get_connection()
+        cur = conn.cursor()
+        cur.execute('''
+            SELECT q.* FROM questions q
+            JOIN admin_message_map m ON m.question_id = q.id
+            WHERE m.admin_chat_id = ? AND m.admin_message_id = ?
+            LIMIT 1
+        ''', (admin_chat_id, admin_message_id))
+        row = cur.fetchone()
+        conn.close()
+        return row
     
     def update_question_status(self, question_id: int, status: str):
         conn = self.get_connection()

@@ -1,24 +1,24 @@
-from telegram import ReplyKeyboardMarkup, KeyboardButton, ReplyKeyboardRemove
+from telegram import ReplyKeyboardMarkup, KeyboardButton, ReplyKeyboardRemove, InlineKeyboardMarkup, InlineKeyboardButton
 from telegram.ext import ConversationHandler
 from database import Database
-from chatgpt_service import ChatGPTService
-from config import ADMIN_GROUP_ID, BOT_NAME
-import threading
-import time
-from datetime import datetime, timedelta
+from config import ADMIN_GROUP_ID, BOT_NAME, ADMIN_IDS
+from datetime import datetime
 
 # Conversation states
 PHONE, QUESTION = range(2)
 
 class BotHandlers:
-    def __init__(self, bot, db: Database, chatgpt: ChatGPTService):
+    def __init__(self, bot, db: Database):
         self.bot = bot
         self.db = db
-        self.chatgpt = chatgpt
         self.user_data = {}  # Foydalanuvchi ma'lumotlarini saqlash uchun
     
     def start(self, update, context):
         """/start command handler"""
+        # Only respond to /start in private chats
+        if update.effective_chat.type != 'private':
+            return
+
         welcome_text = """Assalomu alaykum!
 Bu Geeks Andijan IT Savol-Javob boti.
 IT bo'yicha savol qoldiring — mutaxassislarimiz javob beradi."""
@@ -135,15 +135,33 @@ IT bo'yicha savol qoldiring — mutaxassislarimiz javob beradi."""
         # Admin guruhga xabar yuborish
         admin_message = f"""🆕 Yangi savol:
 
-👤 Foydalanuvchi: @{user_info.get('username', 'Noma\'lum')}
-🆔 Telegram ID: {user_id}
-📱 Telefon: {user_info.get('phone', 'Noma\'lum')}
-❓ Savol: {question_text}
-🆔 Savol ID: {question_id}
-⏰ Vaqt: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"""
+            👤 Foydalanuvchi: @{user_info.get('username', 'Noma\'lum')}
+            🆔 Telegram ID: {user_id}
+            📱 Telefon: {user_info.get('phone', 'Noma\'lum')}
+            ❓ Savol: {question_text}
+            🆔 Savol ID: {question_id}
+            ⏰ Vaqt: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"""
         
         try:
-            self.bot.send_message(chat_id=ADMIN_GROUP_ID, text=admin_message)
+            # Inline button qo'shamiz — adminlarga tez javob yozishni eslatadi
+            keyboard = InlineKeyboardMarkup([[InlineKeyboardButton("📝 Javob berish", callback_data=f"reply_q:{question_id}")]])
+            # If ADMIN_IDS configured, DM each admin privately; otherwise fallback to group
+            if ADMIN_IDS:
+                for admin_id in ADMIN_IDS:
+                    try:
+                        admin_msg = context.bot.send_message(chat_id=admin_id, text=admin_message, reply_markup=keyboard)
+                        try:
+                            self.db.add_admin_message_map(admin_id, admin_msg.message_id, question_id)
+                        except Exception:
+                            pass
+                    except Exception as e:
+                        print(f"Admin {admin_id} ga xabar yuborishda xato: {e}")
+            else:
+                admin_msg = self.bot.send_message(chat_id=ADMIN_GROUP_ID, text=admin_message, reply_markup=keyboard)
+                try:
+                    self.db.update_question_admin_message(question_id, admin_msg.message_id)
+                except Exception:
+                    pass
         except Exception as e:
             print(f"Admin guruhga xabar yuborishda xato: {e}")
         
@@ -153,8 +171,7 @@ IT bo'yicha savol qoldiring — mutaxassislarimiz javob beradi."""
             reply_markup=self.get_main_keyboard()
         )
         
-        # ChatGPT dan javob olish va delay bilan yuborish
-        self.process_question_async(question_id, question_text, user_id)
+        # Javob ChatGPT orqali olinmaydi — admin guruhiga yuborildi, admin javob beradi
         
         # User data ni tozalash
         if user_id in self.user_data:
@@ -164,61 +181,128 @@ IT bo'yicha savol qoldiring — mutaxassislarimiz javob beradi."""
     
     def process_question_async(self, question_id: int, question_text: str, user_id: int):
         """Savolni background da qayta ishlash"""
-        def process():
-            # ChatGPT dan javob olish
-            answer_text, recommended_course, delay_minutes = self.chatgpt.generate_answer(question_text)
-            
-            # Bazaga javobni saqlash
-            self.db.add_answer(question_id, answer_text, recommended_course, delay_minutes)
-            
-            # Delay vaqtini hisoblash
-            delay_seconds = delay_minutes * 60
-            
-            # Kutilish
-            time.sleep(delay_seconds)
-            
-            # Javobni yuborish
-            self.send_answer_to_user(user_id, question_text, answer_text, recommended_course, question_id)
-        
-        # Background thread da ishlash
-        thread = threading.Thread(target=process)
-        thread.daemon = True
-        thread.start()
+        # Old ChatGPT processing removed. This method kept for compatibility but does nothing.
+        return
     
     def send_answer_to_user(self, user_id: int, question: str, answer: str, course: str, question_id: int):
         """Foydalanuvchiga javob yuborish"""
-        message = f"""👨‍💻 {BOT_NAME} javobi:
+        # This helper is no longer used; answers come from admin replies.
+        return
 
-❓ Savol:
-"{question}"
+    def admin_reply(self, update, context):
+        """Admin guruhida reply qilingan xabarlarni userga qaytarish"""
+        msg = update.message
+        if not msg or not msg.reply_to_message:
+            return
 
-✅ Javob:
-{answer}
+        admin_msg_id = msg.reply_to_message.message_id
 
-🎓 Tavsiya:
-Agar shu yo'nalishni chuqurroq o'rganmoqchi bo'lsangiz, 
-bizning {course} kursimiz aynan mos keladi.
-
-Agar xohlasangiz, bepul sinov darsiga yozib qo'yishimiz mumkin."""
-        
-        keyboard = [
-            [KeyboardButton("🎓 Sinov darsiga yozilish")],
-            [KeyboardButton("❓ Yana savol berish")]
-        ]
-        reply_markup = ReplyKeyboardMarkup(keyboard, resize_keyboard=True)
-        
+        # Determine source: private admin DM (ADMIN_IDS) or admin group (ADMIN_GROUP_ID)
+        q_row = None
         try:
-            self.bot.send_message(
-                chat_id=user_id,
-                text=message,
-                reply_markup=reply_markup
-            )
-            
-            # Statusni yangilash
-            self.db.update_question_status(question_id, 'answered')
-            self.db.mark_answer_sent(question_id)
-        except Exception as e:
-            print(f"Javob yuborishda xato: {e}")
+            if msg.chat.type == 'private' and ADMIN_IDS and msg.chat.id in ADMIN_IDS:
+                q_row = self.db.get_question_by_admin_map(msg.chat.id, admin_msg_id)
+            elif ADMIN_GROUP_ID and msg.chat.id == int(ADMIN_GROUP_ID):
+                q_row = self.db.get_question_by_admin_message(admin_msg_id)
+        except Exception:
+            q_row = None
+
+        if not q_row:
+            return
+
+        # Table schema: id, telegram_user_id, username, phone_number, question_text, created_at, status, admin_message_id
+            # Extract question_id and user_chat_id robustly
+            if isinstance(q_row, dict):
+                question_id = q_row.get('id')
+                user_chat_id = q_row.get('telegram_user_id')
+            else:
+                # tuple: id, telegram_user_id, username, phone_number, question_text, created_at, status, admin_message_id
+                try:
+                    question_id = q_row[0]
+                    user_chat_id = q_row[1]
+                except Exception:
+                    question_id = None
+                    user_chat_id = None
+
+            if not question_id or not user_chat_id:
+                try:
+                    msg.reply_text('Savol topilmadi yoki notoʻgʻri maʼlumot.');
+                except:
+                    pass
+                return
+
+            # Extract phone_number for fallback contact (if available)
+            if isinstance(q_row, dict):
+                phone_number = q_row.get('phone_number')
+            else:
+                try:
+                    phone_number = q_row[3]
+                except Exception:
+                    phone_number = None
+
+            # Ensure user_chat_id is int
+            try:
+                user_chat_id = int(user_chat_id)
+            except Exception:
+                try:
+                    msg.reply_text('Foydalanuvchi ID notoʻgʻri formatda.')
+                except:
+                    pass
+                return
+
+            # Bazaga javobni yozish (agar matn bo'lsa saqlaymiz)
+            answer_text = msg.text or ''
+            try:
+                if answer_text:
+                    self.db.add_answer(question_id, answer_text)
+            except Exception as e:
+                print(f"DB add_answer xato: {e}")
+
+            try:
+                self.db.update_question_status(question_id, 'answered_by_admin')
+            except Exception as e:
+                print(f"DB update_question_status xato: {e}")
+
+            # Try to deliver: use send_message for plain text, copy_message for media
+            try:
+                if msg.text and not (msg.photo or msg.document or msg.video or msg.audio or msg.voice or msg.sticker):
+                    # Plain text — send_message may work even if user hasn't started bot? It will still fail if blocked.
+                    context.bot.send_message(chat_id=user_chat_id, text=msg.text)
+                else:
+                    # For media or complex messages, copy the message to preserve content
+                    context.bot.copy_message(chat_id=user_chat_id, from_chat_id=msg.chat.id, message_id=msg.message_id)
+
+                try:
+                    msg.reply_text('Javob foydalanuvchiga yuborildi.')
+                except:
+                    pass
+
+                try:
+                    self.db.mark_answer_sent(question_id)
+                except Exception as e:
+                    print(f"DB mark_answer_sent xato: {e}")
+            except Exception as e:
+                # Likely user hasn't started the bot or blocked it
+                err_str = str(e)
+                print(f"Foydalanuvchiga javob yuborishda xato: {err_str}")
+                try:
+                    # Give detailed feedback to admin for debugging
+                    if '403' in err_str or 'forbidden' in err_str.lower():
+                        msg.reply_text(f"Foydalanuvchiga yuborib bo'lmadi (403 Forbidden). Ehtimol foydalanuvchi botni boshlamagan yoki bloklagan. user_chat_id={user_chat_id}")
+                    else:
+                        msg.reply_text(f"Foydalanuvchiga yuborib bo'lmadi: {err_str}. user_chat_id={user_chat_id}")
+                except:
+                    pass
+
+    def handle_reply_button(self, update, context):
+        """CallbackQuery handler for 'Javob berish' inline button in admin group.
+        It prompts the clicking admin to reply to the forwarded question message."""
+        query = update.callback_query
+        try:
+            # Popup notification to the admin who clicked
+            query.answer(text="Iltimos, savolga reply qilib javob yozing.")
+        except Exception:
+            pass
     
     def show_faq(self, update, context):
         """Eng ko'p savollar"""
@@ -249,6 +333,9 @@ Agar xohlasangiz, bepul sinov darsiga yozib qo'yishimiz mumkin."""
     
     def show_courses(self, update, context):
         """Kurslar ro'yxati"""
+        if update.effective_chat.type != 'private':
+            return
+
         courses_text = """🎓 Bizning kurslarimiz:
 
 • Computer Science (3 oylik)

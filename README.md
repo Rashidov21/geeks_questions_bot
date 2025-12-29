@@ -13,11 +13,11 @@ pip install -r requirements.txt
 
 `.env` fayl yaratish (tavsiya etiladi):
 
+
 Loyiha papkasida `.env` fayl yarating va quyidagi ma'lumotlarni kiriting:
 
 ```env
 TELEGRAM_BOT_TOKEN=your_bot_token
-OPENAI_API_KEY=your_api_key
 ADMIN_GROUP_ID=your_group_id
 ```
 
@@ -26,14 +26,12 @@ ADMIN_GROUP_ID=your_group_id
 **Windows (PowerShell):**
 ```powershell
 $env:TELEGRAM_BOT_TOKEN="your_bot_token"
-$env:OPENAI_API_KEY="your_api_key"
 $env:ADMIN_GROUP_ID="your_group_id"
 ```
 
 **Linux/Mac:**
 ```bash
 export TELEGRAM_BOT_TOKEN="your_bot_token"
-export OPENAI_API_KEY="your_api_key"
 export ADMIN_GROUP_ID="your_group_id"
 ```
 
@@ -55,8 +53,7 @@ python bot.py
 ## Xususiyatlar
 
 - ✅ Savol berish (telefon raqam bilan)
-- ✅ ChatGPT integratsiyasi (yashirin, foydalanuvchiga ko'rinmaydi)
-- ✅ Random delay (10-120 daqiqa) - javoblar "inson javob bergandek" vaqtda keladi
+- ✅ Savollar admin guruhga yuboriladi va adminlar javob beradi
 - ✅ Kurs tavsiyalari (savol mavzusiga mos)
 - ✅ FAQ (eng ko'p savollar)
 - ✅ Admin guruhga xabar yuborish (yangi savollar va kursga qiziqishlar)
@@ -66,10 +63,9 @@ python bot.py
 
 1. Foydalanuvchi savol beradi
 2. Savol bazaga yoziladi va admin guruhga yuboriladi
-3. ChatGPT API dan javob olinadi (yashirincha)
-4. Javob random vaqt (10-120 daqiqa) kechiktiriladi
-5. Javob "Geeks Andijan mutaxassisi" nomidan yuboriladi
-6. Javob oxirida mos kurs tavsiyasi beriladi
+3. Admin guruhidagi mutaxassislar savolga reply qilib javob yozadilar
+4. Bot adminning reply xabarini foydalanuvchiga yuboradi
+5. Javob bazaga saqlanadi va status yangilanadi
 
 ## Muhim eslatmalar
 
@@ -86,7 +82,7 @@ geeks_questions_bot/
 ├── bot.py                 # Asosiy bot fayli
 ├── bot_handlers.py        # Bot handler funksiyalari
 ├── database.py            # Database modellari va funksiyalar
-├── chatgpt_service.py     # ChatGPT integratsiyasi
+├── chatgpt_service.py     # (agar kerak bo'lsa — avtomatik javob generator; hozir chiqarib olingan)
 ├── config.py              # Sozlamalar
 ├── init_courses.py        # Kurslarni yuklash skripti
 ├── requirements.txt       # Python paketlari
